@@ -227,6 +227,36 @@ async def deactivate_listing(listing_id: int, tg_id: int = None):
             listing_id
         )
 
+async def ban_listing_author(listing_id: int):
+    """Снять ВСЕ объявления автора (по номеру телефона) и запретить ему публиковать.
+    Возвращает (номер, сколько объявлений снято) или (None, 0), если объявление не найдено."""
+    pool = await get_pool()
+    row = await pool.fetchrow("SELECT contact_phone FROM listings WHERE id=$1", listing_id)
+    if not row or not row["contact_phone"]:
+        await deactivate_listing(listing_id)
+        return None, 0
+    phone9 = "".join(ch for ch in row["contact_phone"] if ch.isdigit())[-9:]
+    await pool.execute("""CREATE TABLE IF NOT EXISTS banned_phones (
+        phone TEXT PRIMARY KEY, reason TEXT, created_at TIMESTAMPTZ DEFAULT NOW())""")
+    await pool.execute(
+        "INSERT INTO banned_phones (phone, reason) VALUES ($1, $2) ON CONFLICT (phone) DO NOTHING",
+        phone9, f"listing #{listing_id}"
+    )
+    result = await pool.execute("""
+        UPDATE listings SET is_active=false
+        WHERE is_active=true AND RIGHT(regexp_replace(contact_phone, '\\D', '', 'g'), 9) = $1
+    """, phone9)
+    removed = int(result.split()[-1]) if result else 0
+    return row["contact_phone"], removed
+
+async def is_phone_banned(phone: str) -> bool:
+    pool = await get_pool()
+    phone9 = "".join(ch for ch in (phone or "") if ch.isdigit())[-9:]
+    try:
+        return bool(await pool.fetchval("SELECT 1 FROM banned_phones WHERE phone=$1", phone9))
+    except Exception:
+        return False  # таблицы ещё нет — значит, банов нет
+
 # ── Статистика ────────────────────────────────────────────
 async def log_search(client_id, category_id, district_id, results_count, query=None):
     pool = await get_pool()

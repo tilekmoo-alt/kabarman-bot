@@ -14,7 +14,7 @@ from bot.keyboards import (
 from db.queries import (
     get_oblasts, get_oblast, get_districts_by_oblast, get_district,
     create_listing, get_listings, get_listings_count,
-    get_listings_by_tg, deactivate_listing
+    get_listings_by_tg, deactivate_listing, is_phone_banned
 )
 
 router = Router()
@@ -433,6 +433,11 @@ async def _show_listing_confirm(message: Message, state: FSMContext):
 @router.callback_query(F.data == "listing_confirm")
 async def listing_publish(cb: CallbackQuery, state: FSMContext):
     data = await state.get_data()
+    if await is_phone_banned(data.get('contact_phone')):
+        await state.clear()
+        await cb.message.edit_text("⛔ Публикация с этого номера заблокирована за нарушение правил.")
+        await cb.answer()
+        return
     await create_listing(
         title=data['title'],
         description=data.get('description'),

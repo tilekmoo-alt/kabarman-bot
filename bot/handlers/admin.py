@@ -9,7 +9,7 @@ from bot.keyboards import admin_provider_keyboard, main_menu
 from db.queries import (
     get_all_providers_admin, approve_provider,
     reject_provider, admin_delete_provider, get_stats,
-    deactivate_listing, get_full_stats
+    deactivate_listing, get_full_stats, ban_listing_author
 )
 
 router = Router()
@@ -234,6 +234,17 @@ async def cb_del_listing(cb: CallbackQuery):
     await deactivate_listing(listing_id, tg_id=None)
     await cb.message.edit_text(cb.message.text + "\n\n🗑 УДАЛЕНО")
     await cb.answer("Объявление удалено")
+
+# ── Удалить все объявления автора и забанить его номер ────
+@router.callback_query(F.data.startswith("ban_listing:"))
+async def cb_ban_listing(cb: CallbackQuery):
+    if not is_admin(cb.from_user.id):
+        await cb.answer("⛔ Нет доступа", show_alert=True); return
+    listing_id = int(cb.data.split(":")[1])
+    phone, removed = await ban_listing_author(listing_id)
+    note = f"🚫 АВТОР ЗАБАНЕН ({phone}), снято объявлений: {removed}" if phone else "🗑 УДАЛЕНО"
+    await cb.message.edit_text(cb.message.text + "\n\n" + note)
+    await cb.answer("Автор заблокирован")
 
 # ── Удалить бизнес (из уведомления или жалобы) ────────────
 @router.callback_query(F.data.startswith("del_provider:"))
