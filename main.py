@@ -11,7 +11,7 @@ from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_applicati
 from aiohttp import web
 
 from db.database import setup_db
-from bot.handlers import admin, public
+from bot.handlers import admin, login, public
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -24,6 +24,8 @@ PORT         = int(os.getenv("PORT", 8080))
 
 def build_dispatcher() -> Dispatcher:
     dp = Dispatcher(storage=MemoryStorage())
+    # Sign in to the app works for everyone, admins included
+    dp.include_router(login.router)
     # Admin moderation only; everyone else is pointed to the app (bot/handlers/public.py)
     dp.include_router(admin.router)
     dp.include_router(public.router)

@@ -218,12 +218,12 @@ async def deactivate_listing(listing_id: int, tg_id: int = None):
     pool = await get_pool()
     if tg_id is not None:
         await pool.execute(
-            "UPDATE listings SET is_active=false WHERE id=$1 AND tg_id=$2",
+            "UPDATE listings SET is_active=false, hidden_by='owner' WHERE id=$1 AND tg_id=$2",
             listing_id, tg_id
         )
     else:
         await pool.execute(
-            "UPDATE listings SET is_active=false WHERE id=$1",
+            "UPDATE listings SET is_active=false, hidden_by='admin' WHERE id=$1",
             listing_id
         )
 
@@ -243,7 +243,7 @@ async def ban_listing_author(listing_id: int):
         phone9, f"listing #{listing_id}"
     )
     result = await pool.execute("""
-        UPDATE listings SET is_active=false
+        UPDATE listings SET is_active=false, hidden_by='admin'
         WHERE is_active=true AND RIGHT(regexp_replace(contact_phone, '\\D', '', 'g'), 9) = $1
     """, phone9)
     removed = int(result.split()[-1]) if result else 0
@@ -306,3 +306,27 @@ async def get_full_stats():
         "pending": pending,
         "bot_users": bot_users,
     }
+
+# ── Вход в приложение ─────────────────────────────────────
+# Таблицу auth_codes создаёт сервер сайта (kabarman-web, backend/src/db/accounts.js)
+async def open_login_request(request_id: str, tg_id: int) -> bool:
+    pool = await get_pool()
+    return bool(await pool.fetchval("""
+        UPDATE auth_codes SET tg_id=$2
+        WHERE id=$1 AND used_at IS NULL AND expires_at > NOW() AND (tg_id IS NULL OR tg_id=$2)
+        RETURNING 1
+    """, request_id, tg_id))
+
+async def find_login_request(tg_id: int):
+    pool = await get_pool()
+    return await pool.fetchval("""
+        SELECT id FROM auth_codes WHERE tg_id=$1 AND used_at IS NULL AND expires_at > NOW()
+        ORDER BY created_at DESC LIMIT 1
+    """, tg_id)
+
+async def save_login_code(request_id: str, phone: str, name: str, code_hash: str):
+    pool = await get_pool()
+    await pool.execute("""
+        UPDATE auth_codes SET phone=$2, name=$3, code_hash=$4, attempts=0, expires_at=NOW() + INTERVAL '10 minutes'
+        WHERE id=$1
+    """, request_id, phone, name, code_hash)
